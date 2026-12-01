@@ -85,3 +85,6 @@ Wichtige manuelle Prüfungen:
 - **Datenbankfehler:** Datenbankname, Host, Nutzerrechte und `pdo_mysql` prüfen. Die App zeigt absichtlich keine SQL-Abfragen oder Zugangsdaten an.
 - **Bild-Upload schlägt fehl:** `fileinfo`, PHP-Uploadlimits, Schreibrechte und den konfigurierten Bildspeicher prüfen.
 - **PWA-Installation fehlt:** HTTPS, Manifest, App-Symbole, Service Worker und Browserunterstützung prüfen. Die Installationsoption wird vom Browser angeboten und kann je nach Gerät anders heißen.
+
+## Probleme und Kontakt
+- Gerne unter {user}@6mz.de melden. {user} bitte durch zimmardev austauschen.
