@@ -6,8 +6,8 @@ Evermeals ist eine responsive Web-App zur gemeinsamen Essensplanung. Sie speiche
 
 - Wochenplan mit datumsbezogener und wiederkehrender Anwesenheit
 - Rezepte mit Zutaten, Zubereitungsschritten, optionalen Schritt-Timern und Bildern
-- Vorlieben pro Person und nachvollziehbare Rezeptvorschläge für Anwesende
-- Kochhistorie und optionale Nachtischplanung pro Tag
+- Vorlieben pro Person und nachvollziehbare Vorschläge mit Anwesenheitskontrolle
+- Automatische Kochhistorie beim Einplanen und optionale Nachtischplanung pro Tag
 - Rezeptsuche, Kategorie-Filter und manuelle Rezeptpflege
 - Responsive Bedienung auf Mobiltelefon und Desktop
 
@@ -15,33 +15,28 @@ Rezepte werden manuell erfasst. Quellenlinks können gespeichert werden; automat
 
 ## Vorschläge und Sortierung
 
-Ein Rezept wird nur vorgeschlagen, wenn alle für den Tag anwesenden Personen es ausdrücklich mögen. Eine neutrale oder fehlende Bewertung sowie ein einziges „Mag ich nicht“ schließen das Rezept aus.
+Vorschläge werden anhand aller aktiven Rezepte der Kategorie und der Vorlieben der anwesenden Personen sortiert. Pro Person zählen „Mag ich“ als 2 Punkte. „Neutral“ oder eine fehlende Bewertung als 1 Punkt und „Mag ich nicht“ als 0 Punkte.
 
-Passende Rezepte werden nach Kochhistorie sortiert: Noch nie gekochte Rezepte erscheinen zuerst. Danach folgen Rezepte, deren letztes Kochdatum am längsten zurückliegt. Bei Gleichständen wird nach Titel und anschließend nach Rezept-ID sortiert.
+Die Sortierung erfolgt nach dem Gesamtwert der Vorlieben. Bei gleichem Wert stehen noch nie gekochte Rezepte zuerst, danach das am längsten nicht gekochte. Weitere Gleichstände werden nach Titel und Rezept-ID aufgelöst.
 
-Zunächst werden höchstens 10 Vorschläge angezeigt. Über „Bis zu 10 weitere anzeigen“ lassen sich bis zu 20 Vorschläge einblenden. Die manuelle Auswahl bleibt verfügbar und enthält alle aktiven Rezepte der jeweiligen Kategorie.
+Das letzte Kochdatum erscheint im Format TT.MM.JJJJ. Zunächst werden maximal 10 Vorschläge eingeblendet, nach einem Klick auf einen beschrifteten Button können 10 weitere Vorschläge eingeblendet werden, 20 eingeblendete Vorschläge insgesamt sind das Maximum.
+
+Die manuelle Rezeptauswahl unterstützt eine Suche ohne Seitenreload und enthält alle aktiven Rezepte der jeweiligen Kategorie.
 
 ## Voraussetzungen
 
 - PHP 8.4 mit `PDO`, `pdo_mysql`, `fileinfo`, `mbstring` und Sessions
 - MySQL oder MariaDB mit InnoDB und `utf8mb4`
 - HTTPS im Produktivbetrieb
-- Für die Installation als App: aktueller Browser und sicherer HTTPS-Ursprung
-
-Composer, Node.js, Container und dauerhafte Hintergrundprozesse sind nicht erforderlich. Verfügbarkeit und Bezeichnungen der Hosting-Funktionen hängen vom Plesk-Tarif ab. Prüfe vor dem Deployment beim Hoster die PHP-Version und benötigten Erweiterungen.
+- Für die Installation als Web-App: aktueller Browser und sicherer HTTPS-Ursprung
+- Kein Composer, Node.js oder dauerhafter Hintergrundprozess nötig
 
 ## Normale Einrichtung
 
 1. Erstelle eine Datenbank und einen eingeschränkten Datenbanknutzer. Für den laufenden Betrieb genügen `SELECT`, `INSERT`, `UPDATE` und `DELETE`; der Schema-Import benötigt zusätzlich Tabellenrechte.
-2. Importiere `database/setup.sql`. Bei einer bestehenden Installation kannst du die Datei erneut importieren, um neue Tabellen wie `weekly_attendance` und `dessert_days` hinzuzufügen. Vorhandene Essensdaten werden dabei nicht zurückgesetzt.
+2. Importiere `database/setup.sql`.
 3. Kopiere `config/config.example.php` nach `config/config.php` und trage die Zugangsdaten ein. Veröffentliche weder die echte Konfiguration noch Zugangsdaten. Für lokales HTTP kannst du `app.secure_cookies` auf `false` setzen. Bei HTTPS muss der Wert `true` bleiben.
-4. Starte den lokalen PHP-Server im Projektordner:
-
-   ```sh
-   php -S 127.0.0.1:8000 -t public
-   ```
-
-5. Öffne `http://127.0.0.1:8000` und benenne die Platzhalterpersonen um.
+5. Öffne `die URL der neuen Instanz und benenne die Platzhalterpersonen um.
 
 ## Einrichtung mit open_basedir-Beschränkung
 
@@ -61,6 +56,8 @@ Composer, Node.js, Container und dauerhafte Hintergrundprozesse sind nicht erfor
 - Rezept-Timer laufen im jeweiligen Browser und werden nicht zwischen Geräten geteilt.
 
 ## Tests
+
+Die Tests sind nur für lokale Installationen gedacht.
 
 Führe die Tests mit PHP-CLI im Projektordner aus:
 
@@ -86,5 +83,5 @@ Wichtige manuelle Prüfungen:
 - **Bild-Upload schlägt fehl:** `fileinfo`, PHP-Uploadlimits, Schreibrechte und den konfigurierten Bildspeicher prüfen.
 - **PWA-Installation fehlt:** HTTPS, Manifest, App-Symbole, Service Worker und Browserunterstützung prüfen. Die Installationsoption wird vom Browser angeboten und kann je nach Gerät anders heißen.
 
-## Probleme und Kontakt
+## Probleme, Anregungen & Kontakt
 - Gerne unter {user}@6mz.de melden. {user} bitte durch zimmardev austauschen.
