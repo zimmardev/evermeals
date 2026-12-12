@@ -35,6 +35,15 @@
     }
   };
   const timers = readTimers();
+  document.querySelectorAll('[data-recipe-search]').forEach((container) => {
+    const searchForm = container.querySelector('.js-recipe-search');
+    const fallback = container.querySelector('.recipe-search-fallback');
+    if (searchForm && fallback) {
+      searchForm.hidden = false;
+      fallback.hidden = true;
+    }
+  });
+
   const formatRemaining = (seconds) => {
     const minutes = Math.floor(seconds / 60);
     const remainder = seconds % 60;
@@ -78,6 +87,60 @@
   };
 
   document.addEventListener('click', (event) => {
+    const searchButton = event.target.closest('[data-run-recipe-search]');
+    if (searchButton) {
+      const form = searchButton.closest('.js-recipe-search');
+      const input = form && form.querySelector('input[type="search"]');
+      const recipeIdInput = form && form.querySelector('input[name="recipe_id"]');
+      const selectedLabel = form && form.querySelector('.recipe-search-selected');
+      const submitButton = form && form.querySelector('.recipe-search-submit');
+      const results = form && document.getElementById(form.dataset.results);
+      if (!form || !input || !recipeIdInput || !selectedLabel || !submitButton || !results) {
+        announce('Die Rezeptsuche konnte nicht geöffnet werden.');
+        return;
+      }
+
+      recipeIdInput.value = '';
+      submitButton.disabled = true;
+      selectedLabel.textContent = 'Noch kein Rezept ausgewählt.';
+      const query = input.value.trim().toLocaleLowerCase('de');
+      let matchCount = 0;
+      results.querySelectorAll('.recipe-search-result').forEach((result) => {
+        const title = result.dataset.recipeTitle || '';
+        const matches = query === '' || title.toLocaleLowerCase('de').includes(query);
+        result.hidden = !matches;
+        if (matches) matchCount++;
+      });
+      results.hidden = false;
+      const emptyMessage = results.querySelector('.recipe-search-empty');
+      if (emptyMessage) emptyMessage.remove();
+      if (matchCount === 0) {
+        const message = document.createElement('p');
+        message.className = 'recipe-search-empty muted';
+        message.textContent = 'Kein passendes Rezept gefunden.';
+        results.append(message);
+      }
+      return;
+    }
+
+    const recipeResult = event.target.closest('.recipe-search-result');
+    if (recipeResult) {
+      const results = recipeResult.closest('.recipe-search-results');
+      const form = results && results.parentElement.querySelector('.js-recipe-search');
+      const recipeIdInput = form && form.querySelector('input[name="recipe_id"]');
+      const selectedLabel = form && form.querySelector('.recipe-search-selected');
+      const submitButton = form && form.querySelector('.recipe-search-submit');
+      if (!recipeIdInput || !selectedLabel || !submitButton) {
+        announce('Das Rezept konnte nicht ausgewählt werden.');
+        return;
+      }
+      recipeIdInput.value = recipeResult.dataset.recipeId || '';
+      selectedLabel.textContent = `Ausgewählt: ${recipeResult.dataset.recipeTitle || 'Rezept'}`;
+      submitButton.disabled = recipeIdInput.value === '';
+      results.hidden = true;
+      return;
+    }
+
     const showMoreButton = event.target.closest('[data-show-more-suggestions]');
     if (showMoreButton) {
       const list = document.getElementById(showMoreButton.dataset.showMoreSuggestions);
@@ -144,8 +207,34 @@
     }
   });
 
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement
+      && event.target.matches('.js-recipe-search input[type="search"]')) {
+      event.preventDefault();
+      event.target.closest('.js-recipe-search').querySelector('[data-run-recipe-search]').click();
+    }
+  });
+
+  document.addEventListener('input', (event) => {
+    if (!(event.target instanceof HTMLInputElement)
+      || !event.target.matches('.js-recipe-search input[type="search"]')) {
+      return;
+    }
+    const form = event.target.closest('.js-recipe-search');
+    form.querySelector('input[name="recipe_id"]').value = '';
+    form.querySelector('.recipe-search-selected').textContent = 'Noch kein Rezept ausgewählt.';
+    form.querySelector('.recipe-search-submit').disabled = true;
+    document.getElementById(form.dataset.results).hidden = true;
+  });
+
   document.addEventListener('submit', (event) => {
-    const message = event.target instanceof HTMLFormElement ? event.target.dataset.confirm : '';
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (form && form.matches('.js-recipe-search') && !form.querySelector('input[name="recipe_id"]').value) {
+      event.preventDefault();
+      announce('Bitte erst ein Rezept aus den Suchergebnissen auswählen.');
+      return;
+    }
+    const message = form ? form.dataset.confirm : '';
     if (message && !window.confirm(message)) {
       event.preventDefault();
     }

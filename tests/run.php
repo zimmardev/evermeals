@@ -23,52 +23,70 @@ $assert = static function (bool $condition, string $message) use (&$tests, &$fai
     }
 };
 
-$recipes = [
-    ['id' => 1, 'title' => 'Zucchini', 'preferences' => ['1' => 'like', '2' => 'like'], 'last_cooked' => '2025-01-01'],
-    ['id' => 2, 'title' => 'Aubergine', 'preferences' => ['1' => 'like', '2' => 'neutral'], 'last_cooked' => null],
-    ['id' => 3, 'title' => 'Paprika', 'preferences' => ['1' => 'neutral', '2' => 'dislike'], 'last_cooked' => null],
-    ['id' => 4, 'title' => 'Tomate', 'preferences' => ['1' => 'neutral', '2' => 'neutral'], 'last_cooked' => '2026-03-01'],
-];
-$ranked = rank_recipes($recipes, ['1', '2']);
-$assert(count($ranked) === 3, 'Ein einziges Dislike muss das Rezept ausschließen.');
-$assert($ranked[0]['title'] === 'Zucchini', 'Mehr positive Bewertungen müssen zuerst sortiert werden.');
-$assert($ranked[1]['title'] === 'Aubergine', 'Nie gekochte Rezepte müssen vor gekochten Rezepten stehen.');
-$assert($ranked[1]['reason'] === '1 von 2 Anwesenden mögen es.', 'Vorschläge brauchen einen nachvollziehbaren Grund.');
-$assert(rank_recipes($recipes, []) === [], 'Ohne anwesende Personen dürfen keine Vorschläge erscheinen.');
-
-$neverCooked = rank_recipes([
-    ['id' => 9, 'title' => 'B', 'preferences' => [], 'last_cooked' => null],
-    ['id' => 8, 'title' => 'A', 'preferences' => [], 'last_cooked' => null],
-], ['1']);
-$assert($neverCooked[0]['title'] === 'A', 'Gleichstände müssen deterministisch nach Titel aufgelöst werden.');
-$historyRanked = rank_recipes([
-    ['id' => 10, 'title' => 'Neu', 'preferences' => ['1' => 'like'], 'last_cooked' => '2026-01-01'],
-    ['id' => 11, 'title' => 'Alt', 'preferences' => ['1' => 'like'], 'last_cooked' => '2024-01-01'],
-    ['id' => 12, 'title' => 'Ungekocht', 'preferences' => ['1' => 'like'], 'last_cooked' => null],
+$allLikeRanked = rank_recipes_by_preferences([
+    ['id' => 8, 'title' => 'B', 'preferences' => ['1' => 'like'], 'last_cooked' => null],
+    ['id' => 9, 'title' => 'A', 'preferences' => ['1' => 'like'], 'last_cooked' => null],
 ], ['1']);
 $assert(
-    array_column($historyRanked, 'title') === ['Ungekocht', 'Alt', 'Neu'],
-    'Gleiche Vorlieben müssen noch nie gekochte und länger nicht gekochte Rezepte bevorzugen.'
+    array_column($allLikeRanked, 'title') === ['A', 'B'],
+    'Gleiche Vorlieben und Kochhistorie müssen deterministisch nach Titel und Rezept-ID aufgelöst werden.'
 );
-$assert($historyRanked[0]['reason'] === 'Alle Anwesenden mögen es.', 'Alle positiven Bewertungen müssen sichtbar erklärt werden.');
-$unanimousRanked = rank_unanimously_liked_recipes([
-    ['id' => 20, 'title' => 'Neu', 'preferences' => ['1' => 'like', '2' => 'like'], 'last_cooked' => '2026-01-01'],
-    ['id' => 21, 'title' => 'Nie gekocht', 'preferences' => ['1' => 'like', '2' => 'like'], 'last_cooked' => null],
-    ['id' => 22, 'title' => 'Alt', 'preferences' => ['1' => 'like', '2' => 'like'], 'last_cooked' => '2024-01-01'],
-    ['id' => 23, 'title' => 'Neutral', 'preferences' => ['1' => 'like', '2' => 'neutral'], 'last_cooked' => null],
-    ['id' => 24, 'title' => 'Abgelehnt', 'preferences' => ['1' => 'like', '2' => 'dislike'], 'last_cooked' => null],
-], ['1', '2']);
+$preferenceRanked = rank_recipes_by_preferences([
+    ['id' => 20, 'title' => 'Alle mögen', 'preferences' => ['1' => 'like', '2' => 'like', '3' => 'like'], 'last_cooked' => '2026-01-01'],
+    ['id' => 21, 'title' => 'Zwei mögen', 'preferences' => ['1' => 'like', '2' => 'like', '3' => 'neutral'], 'last_cooked' => '2026-01-01'],
+    ['id' => 22, 'title' => 'Eine mag', 'preferences' => ['1' => 'like', '2' => 'neutral', '3' => 'neutral'], 'last_cooked' => '2026-01-01'],
+    ['id' => 23, 'title' => 'Alle neutral alt', 'preferences' => ['1' => 'neutral', '2' => 'neutral', '3' => 'neutral'], 'last_cooked' => '2024-01-01'],
+    ['id' => 24, 'title' => 'Like und Dislike', 'preferences' => ['1' => 'like', '2' => 'dislike', '3' => 'neutral'], 'last_cooked' => '2023-01-01'],
+    ['id' => 25, 'title' => 'Eine mag nicht', 'preferences' => ['1' => 'neutral', '2' => 'neutral', '3' => 'dislike'], 'last_cooked' => '2026-01-01'],
+    ['id' => 26, 'title' => 'Alle mögen nicht', 'preferences' => ['1' => 'dislike', '2' => 'dislike', '3' => 'dislike'], 'last_cooked' => '2026-01-01'],
+], ['1', '2', '3'], '2026-06-01');
 $assert(
-    array_column($unanimousRanked, 'title') === ['Nie gekocht', 'Alt', 'Neu'],
-    'Vorschläge müssen auf Rezepte mit ausschließlich positiven Bewertungen begrenzt sein und Historie priorisieren.'
+    array_column($preferenceRanked, 'title') === [
+        'Alle mögen', 'Zwei mögen', 'Eine mag', 'Like und Dislike',
+        'Alle neutral alt', 'Eine mag nicht', 'Alle mögen nicht',
+    ],
+    'Vorlieben müssen vor der Kochhistorie sortieren, und jedes Rezept muss unabhängig von Dislikes ein Kandidat bleiben.'
 );
 $assert(
-    $unanimousRanked[0]['reason'] === 'Alle Anwesenden mögen es; noch nie gekocht.',
-    'Ungekochte einstimmig beliebte Vorschläge brauchen einen erklärenden Grund.'
+    $preferenceRanked[3]['preference_score'] === $preferenceRanked[4]['preference_score']
+        && $preferenceRanked[3]['last_cooked'] < $preferenceRanked[4]['last_cooked'],
+    'Bei gleichem Vorliebenwert muss das länger zurückliegende Kochdatum zuerst kommen.'
 );
 $assert(
-    rank_unanimously_liked_recipes($recipes, []) === [],
-    'Ohne Anwesende dürfen keine einstimmigen Vorschläge erscheinen.'
+    rank_recipes_by_preferences($preferenceRanked, []) === [],
+    'Ohne anwesende Personen dürfen keine Vorschläge erscheinen.'
+);
+$assert(
+    $preferenceRanked[0]['reason'] === 'Alle mögen es. Zuletzt gekocht am 01.01.2026.'
+        && format_display_date('2024-02-03') === '03.02.2024',
+    'Begründungen müssen das letzte Kochdatum im deutschen Datumsformat anzeigen.'
+);
+$asOfRanked = rank_recipes_by_preferences([
+    [
+        'id' => 30,
+        'title' => 'Zukunftshistorie',
+        'preferences' => ['1' => 'like'],
+        'cooked_dates' => ['2026-06-02', '2026-05-30'],
+    ],
+    ['id' => 31, 'title' => 'Vergangenheitshistorie', 'preferences' => ['1' => 'like'], 'last_cooked' => '2026-05-29'],
+], ['1'], '2026-06-01');
+$assert(
+    $asOfRanked[0]['title'] === 'Vergangenheitshistorie'
+        && $asOfRanked[1]['last_cooked'] === '2026-05-30',
+    'Bei historischen Tagen muss die jüngste Kochhistorie vor diesem Tag für die Sortierung gelten.'
+);
+$manyCandidates = array_map(
+    static fn(int $id): array => [
+        'id' => $id,
+        'title' => 'Rezept ' . $id,
+        'preferences' => ['1' => ['like', 'neutral', 'dislike'][$id % 3]],
+        'last_cooked' => null,
+    ],
+    range(1, 25)
+);
+$assert(
+    count(rank_recipes_by_preferences($manyCandidates, ['1'])) === 25,
+    'Die Vorschlagslogik muss alle aktiven Rezepte bewerten, auch wenn sie neutral oder abgelehnt wurden.'
 );
 $assert(
     resolve_attendance_status(null, 'present') === 'present'
@@ -140,6 +158,44 @@ $assert(
     str_contains($manualPlanHtml, '<option value="1">Gericht 1</option>')
         && str_contains($manualPlanHtml, '<option value="2">Gericht 2</option>'),
     'Die manuelle Auswahl muss alle aktiven Rezepte einschließlich Vorschläge enthalten.'
+);
+$assert(
+    str_contains($manualPlanHtml, 'type="search"')
+        && str_contains($manualPlanHtml, 'data-run-recipe-search')
+        && str_contains($manualPlanHtml, 'data-recipe-search'),
+    'Die manuelle Rezeptauswahl muss eine clientseitige Suche ohne Reload enthalten.'
+);
+$plannedCourseHtml = render_plan_course('2026-12-01', 'main', 'Hauptgericht', [
+    'liked_suggestions' => ['main' => []],
+    'plans' => [
+        'main' => [
+            'recipe_id' => 1,
+            'plan_id' => 7,
+            'title' => 'Gericht 1',
+            'status' => 'planned',
+        ],
+    ],
+], [
+    ['id' => 1, 'title' => 'Gericht 1', 'course' => 'main'],
+]);
+$assert(
+    !str_contains($plannedCourseHtml, 'Als gekocht markieren')
+        && str_contains($plannedCourseHtml, '?page=recipe&amp;id=1'),
+    'Ein Planeintrag muss den Rezeptlink behalten, aber keinen Gekocht-Button mehr anzeigen.'
+);
+$recipeListHtml = render_recipes([
+    'search' => '',
+    'course' => 'all',
+    'recipes' => [
+        ['id' => 42, 'title' => 'Familiengericht', 'course' => 'main', 'active' => true, 'tags' => null],
+    ],
+]);
+$assert(
+    str_contains($recipeListHtml, 'aria-label="Vorlieben und Details: Familiengericht"')
+        && str_contains($recipeListHtml, 'aria-label="Rezept bearbeiten: Familiengericht"')
+        && str_contains($recipeListHtml, 'aria-label="Rezept löschen: Familiengericht"')
+        && str_contains($recipeListHtml, 'class="action-icon"'),
+    'Rezeptaktionen müssen als kompakte Symbole mit verständlichen zugänglichen Namen ausgegeben werden.'
 );
 
 if ($failures !== []) {

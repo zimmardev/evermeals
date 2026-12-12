@@ -607,7 +607,7 @@ function save_plan(): never
     try {
         $pdo->beginTransaction();
         $existing = $pdo->prepare(
-            'SELECT id, status FROM meal_plans WHERE meal_date = ? AND course = ? FOR UPDATE'
+            'SELECT status FROM meal_plans WHERE meal_date = ? AND course = ? FOR UPDATE'
         );
         $existing->execute([$date, $course]);
         $existingPlan = $existing->fetch();
@@ -619,6 +619,26 @@ function save_plan(): never
              ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id), status = \'planned\''
         );
         $statement->execute([$date, $course, $recipeId]);
+        $planLookup = $pdo->prepare(
+            'SELECT id FROM meal_plans WHERE meal_date = ? AND course = ? FOR UPDATE'
+        );
+        $planLookup->execute([$date, $course]);
+        $planId = (int) $planLookup->fetchColumn();
+        if ($planId < 1) {
+            throw new RuntimeException('Der Essensplaneintrag konnte nicht gespeichert werden.');
+        }
+        $historyCheck = $pdo->prepare(
+            'SELECT recipe_id FROM cooking_history WHERE meal_plan_id = ? FOR UPDATE'
+        );
+        $historyCheck->execute([$planId]);
+        $historyRecipeId = $historyCheck->fetchColumn();
+        if ($historyRecipeId === false || (int) $historyRecipeId !== $recipeId) {
+            $historyStatement = $pdo->prepare(
+                'INSERT INTO cooking_history (recipe_id, cooked_at, meal_plan_id) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id), cooked_at = VALUES(cooked_at)'
+            );
+            $historyStatement->execute([$recipeId, date('Y-m-d H:i:s'), $planId]);
+        }
         $pdo->commit();
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) {
@@ -626,7 +646,7 @@ function save_plan(): never
         }
         throw $exception;
     }
-    flash('Essensplan gespeichert.');
+    flash('Essensplan gespeichert; die Kochhistorie wurde aktualisiert.');
     redirect('?page=week&week=' . rawurlencode($date));
 }
 
@@ -690,14 +710,29 @@ function remove_meal_plan(): never
         $returnDate = date('Y-m-d');
     }
 
-    $statement = db()->prepare(
-        'DELETE FROM meal_plans WHERE id = ? AND status = \'planned\''
-    );
-    $statement->execute([$planId]);
-    if ($statement->rowCount() !== 1) {
-        throw new RuntimeException('Der Eintrag wurde nicht gefunden oder ist bereits als gekocht markiert.');
+    $pdo = db();
+    try {
+        $pdo->beginTransaction();
+        $planQuery = $pdo->prepare('SELECT status FROM meal_plans WHERE id = ? FOR UPDATE');
+        $planQuery->execute([$planId]);
+        $status = $planQuery->fetchColumn();
+        if ($status !== 'planned') {
+            throw new RuntimeException('Der Eintrag wurde nicht gefunden oder ist bereits als gekocht markiert.');
+        }
+        $pdo->prepare('DELETE FROM cooking_history WHERE meal_plan_id = ?')->execute([$planId]);
+        $delete = $pdo->prepare('DELETE FROM meal_plans WHERE id = ? AND status = \'planned\'');
+        $delete->execute([$planId]);
+        if ($delete->rowCount() !== 1) {
+            throw new RuntimeException('Der Planeintrag konnte nicht entfernt werden.');
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
-    flash('Der ungekochte Planeintrag wurde entfernt.');
+    flash('Der Planeintrag und seine automatische Kochhistorie wurden entfernt.');
     redirect('?page=week&week=' . rawurlencode($returnDate));
 }
 
@@ -720,7 +755,8 @@ function mark_cooked(): never
         if ($plan['status'] !== 'cooked') {
             $pdo->prepare('UPDATE meal_plans SET status = \'cooked\' WHERE id = ?')->execute([$planId]);
             $pdo->prepare(
-                'INSERT INTO cooking_history (recipe_id, cooked_at, meal_plan_id) VALUES (?, ?, ?)'
+                'INSERT INTO cooking_history (recipe_id, cooked_at, meal_plan_id) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id), cooked_at = VALUES(cooked_at)'
             )->execute([$plan['recipe_id'], date('Y-m-d H:i:s'), $planId]);
         }
         $pdo->commit();

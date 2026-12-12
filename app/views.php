@@ -17,6 +17,22 @@ function post_form(string $action, array $hidden = [], ?string $confirm = null):
     return $html;
 }
 
+function recipe_action_icon(string $name): string
+{
+    $path = match ($name) {
+        'heart' => '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>',
+        'edit' => '<path d="m15 5 4 4M4 20l4.3-.9L19 8.4a2.1 2.1 0 0 0-3-3L5.3 16.1 4 20Z"/>',
+        'delete' => '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v7m4-7v7"/>',
+        'pause' => '<path d="M8 5v14m8-14v14"/>',
+        'play' => '<path d="m8 5 11 7-11 7V5Z"/>',
+        default => throw new InvalidArgumentException('Unknown recipe action icon.'),
+    };
+
+    return '<svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        . 'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+        . $path . '</svg>';
+}
+
 function render_layout(string $title, string $content, ?string $error = null): void
 {
     $flash = take_flash();
@@ -138,7 +154,6 @@ function render_dessert_day_toggle(string $date, bool $enabled): string
 
 function render_plan_course(string $date, string $course, string $label, array $day, array $recipes): string
 {
-    $suggestions = $day['liked_suggestions'][$course] ?? [];
     $planned = $day['plans'][$course] ?? null;
     $content = '<section class="plan-course"><h3>' . e($label) . '</h3>';
     if ($planned !== null) {
@@ -147,11 +162,6 @@ function render_plan_course(string $date, string $course, string $label, array $
         $content .= $planned['status'] === 'cooked' ? ' · Gekocht' : ' · Geplant';
         $content .= ' · <a href="?page=cook&amp;id=' . (int) $planned['recipe_id'] . '">Kochen / Timer</a></p>';
         if ($planned['status'] !== 'cooked') {
-            $content .= post_form('mark_cooked', [
-                'plan_id' => (string) $planned['plan_id'],
-                'week' => $date,
-            ]);
-            $content .= '<button class="secondary" type="submit">Als gekocht markieren</button></form>';
             $content .= post_form('meal_plan_remove', [
                 'plan_id' => (string) $planned['plan_id'],
                 'week' => $date,
@@ -170,18 +180,40 @@ function render_plan_course(string $date, string $course, string $label, array $
         return $content;
     }
 
+    $searchId = 'recipe-search-' . $date . '-' . $course;
+    $resultId = $searchId . '-results';
     $content .= '<details class="manual-choice"><summary>Anderes Rezept manuell auswählen</summary>';
+    $content .= '<div class="recipe-search" data-recipe-search>';
+    $content .= '<form method="post" class="recipe-search-form js-recipe-search" data-results="'
+        . e($resultId) . '" hidden>';
+    $content .= '<input type="hidden" name="_csrf" value="' . e(csrf_token()) . '">';
+    $content .= '<input type="hidden" name="action" value="plan_save">';
+    $content .= '<input type="hidden" name="meal_date" value="' . e($date) . '">';
+    $content .= '<input type="hidden" name="course" value="' . e($course) . '">';
+    $content .= '<input type="hidden" name="recipe_id" value="">';
+    $content .= '<label class="sr-only" for="' . e($searchId) . '">Rezeptnamen suchen</label>';
+    $content .= '<div class="recipe-search-input"><input id="' . e($searchId) . '" type="search" maxlength="100" '
+        . 'placeholder="Rezeptname eingeben"><button type="button" class="secondary" aria-label="Rezepte suchen" '
+        . 'data-run-recipe-search><span class="search-icon" aria-hidden="true"></span></button></div>';
+    $content .= '<p class="recipe-search-selected muted" aria-live="polite">Noch kein Rezept ausgewählt.</p>';
+    $content .= '<button class="recipe-search-submit" type="submit" disabled>'
+        . ($planned ? 'Manuelle Auswahl speichern' : 'Manuell einplanen') . '</button></form>';
+    $content .= '<div id="' . e($resultId) . '" class="recipe-search-results" hidden aria-live="polite">';
+    foreach ($allowedRecipes as $recipe) {
+        $content .= '<button type="button" class="recipe-search-result" data-recipe-id="' . (int) $recipe['id']
+            . '" data-recipe-title="' . e($recipe['title']) . '">' . e($recipe['title']) . '</button>';
+    }
+    $content .= '</div><div class="recipe-search-fallback">';
     $content .= post_form('plan_save', ['meal_date' => $date, 'course' => $course]);
-    $content .= '<label class="sr-only" for="recipe-' . e($date . '-' . $course) . '">'
-        . 'Rezept für ' . e($label) . ' auswählen</label>';
-    $content .= '<select id="recipe-' . e($date . '-' . $course) . '" name="recipe_id" required>';
+    $content .= '<label for="recipe-fallback-' . e($date . '-' . $course) . '">Rezept auswählen</label>';
+    $content .= '<select id="recipe-fallback-' . e($date . '-' . $course) . '" name="recipe_id" required>';
     $content .= '<option value="">Bitte auswählen</option>';
     foreach ($allowedRecipes as $recipe) {
         $selected = $planned !== null && (int) $planned['recipe_id'] === (int) $recipe['id'] ? ' selected' : '';
         $content .= '<option value="' . (int) $recipe['id'] . '"' . $selected . '>' . e($recipe['title']) . '</option>';
     }
     $content .= '</select><button class="secondary" type="submit">'
-        . ($planned ? 'Manuelle Auswahl speichern' : 'Manuell einplanen') . '</button></form></details>';
+        . ($planned ? 'Manuelle Auswahl speichern' : 'Manuell einplanen') . '</button></form></div></div></details>';
     return $content . '</section>';
 }
 
@@ -226,12 +258,11 @@ function render_recipe_suggestions(string $date, string $course, string $label, 
         return $content . '<p class="muted">Markiere zuerst mindestens eine Person als anwesend.</p></section>';
     }
     if ($suggestions === []) {
-        return $content . '<p class="muted">Kein aktives Rezept dieser Kategorie wird von allen Anwesenden '
-            . 'ausdrücklich gemocht. Prüfe die Vorlieben oder wähle oben manuell ein Rezept.</p></section>';
+        return $content . '<p class="muted">Für diese Kategorie gibt es keine aktiven Rezepte.</p></section>';
     }
 
-    $content .= '<p class="muted">Alle Anwesenden mögen diese Gerichte. Sortiert nach dem längsten Zeitraum '
-        . 'seit dem letzten Kochen; noch nie gekochte Gerichte stehen zuerst.</p>';
+    $content .= '<p class="muted">Nach den Vorlieben aller Anwesenden sortiert; bei gleichem Ergebnis stehen '
+        . 'die am längsten nicht gekochten Gerichte zuerst. Maximal 20 Vorschläge.</p>';
     $listId = 'suggestions-' . $date . '-' . $course;
     $displayedSuggestions = array_slice($suggestions, 0, 20);
     $content .= '<ol id="' . e($listId) . '">';
@@ -304,17 +335,23 @@ function render_recipes(array $data): string
         if ($recipe['tags'] !== null && $recipe['tags'] !== '') {
             $content .= '<p class="muted">' . e($recipe['tags']) . '</p>';
         }
-        $content .= '</div><div class="card-actions"><a class="button secondary" href="?page=recipe&amp;id='
-            . (int) $recipe['id'] . '">Details &amp; Vorlieben</a><a class="button secondary" href="?page=recipe-form&amp;id='
-            . (int) $recipe['id'] . '">Bearbeiten</a>' . post_form('recipe_toggle', ['recipe_id' => (string) $recipe['id']]);
-        $content .= '<button class="secondary" type="submit">' . ($recipe['active'] ? 'Deaktivieren' : 'Aktivieren')
-            . '</button></form>';
+        $content .= '</div><div class="card-actions"><a class="button secondary icon-button" href="?page=recipe&amp;id='
+            . (int) $recipe['id'] . '" aria-label="Vorlieben und Details: ' . e($recipe['title'])
+            . '" title="Vorlieben und Details">' . recipe_action_icon('heart') . '</a>';
+        $content .= '<a class="button secondary icon-button" href="?page=recipe-form&amp;id=' . (int) $recipe['id']
+            . '" aria-label="Rezept bearbeiten: ' . e($recipe['title']) . '" title="Bearbeiten">'
+            . recipe_action_icon('edit') . '</a>' . post_form('recipe_toggle', ['recipe_id' => (string) $recipe['id']]);
+        $toggleLabel = $recipe['active'] ? 'Rezept deaktivieren' : 'Rezept aktivieren';
+        $content .= '<button class="secondary icon-button" type="submit" aria-label="' . $toggleLabel . ': '
+            . e($recipe['title']) . '" title="' . ($recipe['active'] ? 'Deaktivieren' : 'Aktivieren') . '">'
+            . recipe_action_icon($recipe['active'] ? 'pause' : 'play') . '</button></form>';
         $content .= post_form(
             'recipe_delete',
             ['recipe_id' => (string) $recipe['id']],
             'Dieses Rezept endgültig löschen? Rezepte mit Planeinträgen oder Kochhistorie können nicht gelöscht werden.'
         );
-        $content .= '<button class="danger-button" type="submit">Löschen</button></form></div></article>';
+        $content .= '<button class="danger-button icon-button" type="submit" aria-label="Rezept löschen: '
+            . e($recipe['title']) . '" title="Löschen">' . recipe_action_icon('delete') . '</button></form></div></article>';
     }
     return $content . '</div>';
 }
@@ -384,13 +421,16 @@ function render_recipe(array $data): string
 {
     $recipe = $data['recipe'];
     $content = '<div class="page-actions"><a class="button" href="?page=cook&amp;id=' . (int) $recipe['id'] . '">Kochen / Timer starten</a>';
-    $content .= '<a class="button secondary" href="?page=recipe-form&amp;id=' . (int) $recipe['id'] . '">Bearbeiten</a>';
+    $content .= '<a class="button secondary icon-button" href="?page=recipe-form&amp;id=' . (int) $recipe['id']
+        . '" aria-label="Rezept bearbeiten: ' . e($recipe['title']) . '" title="Bearbeiten">'
+        . recipe_action_icon('edit') . '</a>';
     $content .= post_form(
         'recipe_delete',
         ['recipe_id' => (string) $recipe['id']],
         'Dieses Rezept endgültig löschen? Rezepte mit Planeinträgen oder Kochhistorie können nicht gelöscht werden.'
     );
-    $content .= '<button class="danger-button" type="submit">Rezept löschen</button></form></div>';
+    $content .= '<button class="danger-button icon-button" type="submit" aria-label="Rezept löschen: '
+        . e($recipe['title']) . '" title="Löschen">' . recipe_action_icon('delete') . '</button></form></div>';
     if (!$recipe['active']) {
         $content .= '<div class="notice warning">Dieses Rezept ist deaktiviert und wird nicht vorgeschlagen.</div>';
     }

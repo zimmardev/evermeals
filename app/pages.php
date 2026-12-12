@@ -97,8 +97,7 @@ function load_week(string $date): array
     $dessertDays = array_fill_keys($dessertDaysQuery->fetchAll(PDO::FETCH_COLUMN), true);
 
     $recipesQuery = db()->prepare(
-        'SELECT r.id, r.title,
-                (SELECT MAX(DATE(ch.cooked_at)) FROM cooking_history ch WHERE ch.recipe_id = r.id) AS last_cooked
+        'SELECT r.id, r.title
          FROM recipes r
          WHERE r.active = 1 AND r.course = ?
          ORDER BY r.title, r.id'
@@ -107,6 +106,18 @@ function load_week(string $date): array
     foreach (['main', 'dessert'] as $course) {
         $recipesQuery->execute([$course]);
         $recipesByCourse[$course] = $recipesQuery->fetchAll();
+    }
+    $historyQuery = db()->prepare(
+        'SELECT ch.recipe_id, DATE(ch.cooked_at) AS cooked_on
+         FROM cooking_history ch
+         JOIN recipes r ON r.id = ch.recipe_id
+         WHERE r.active = 1 AND ch.cooked_at < DATE_ADD(?, INTERVAL 1 DAY)
+         ORDER BY ch.recipe_id, ch.cooked_at DESC'
+    );
+    $historyQuery->execute([$to]);
+    $cookedDatesByRecipe = [];
+    foreach ($historyQuery->fetchAll() as $history) {
+        $cookedDatesByRecipe[(string) $history['recipe_id']][] = $history['cooked_on'];
     }
     $ratingQuery = db()->query(
         'SELECT p.recipe_id, p.person_id, p.rating
@@ -120,6 +131,7 @@ function load_week(string $date): array
     foreach ($recipesByCourse as $course => $courseRecipes) {
         foreach ($courseRecipes as &$recipe) {
             $recipe['preferences'] = $ratingsByRecipe[(string) $recipe['id']] ?? [];
+            $recipe['cooked_dates'] = $cookedDatesByRecipe[(string) $recipe['id']] ?? [];
         }
         unset($recipe);
         $recipesByCourse[$course] = $courseRecipes;
@@ -150,9 +162,10 @@ function load_week(string $date): array
         $likedSuggestions = ['main' => [], 'dessert' => []];
         if ($presentIds !== []) {
             foreach (['main', 'dessert'] as $course) {
-                $likedSuggestions[$course] = rank_unanimously_liked_recipes(
+                $likedSuggestions[$course] = rank_recipes_by_preferences(
                     $recipesByCourse[$course],
-                    $presentIds
+                    $presentIds,
+                    $dateKey
                 );
             }
         }

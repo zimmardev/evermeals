@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'evermeals-static-v1';
+const CACHE_NAME = 'evermeals-static-v3';
 const STATIC_ASSETS = [
   'favicon.ico',
   'assets/app.css',

@@ -37,89 +37,29 @@ function format_ingredient_quantity(mixed $quantity): string
     return str_replace('.', ',', $formatted);
 }
 
-/**
- * Ranks candidate recipes without consulting persistence, so the exact policy
- * can be exercised by the CLI tests as well as by the weekly planner.
- *
- * Each recipe has id, title, preferences (person ID => like/neutral/dislike),
- * and last_cooked (YYYY-MM-DD or null).
- */
-function rank_recipes(array $recipes, array $presentPersonIds): array
+function format_display_date(?string $date): ?string
 {
-    if ($presentPersonIds === []) {
-        return [];
+    if ($date === null || $date === '') {
+        return null;
     }
 
-    $presentPersonIds = array_values(array_unique(array_map('strval', $presentPersonIds)));
-    $ranked = [];
-
-    foreach ($recipes as $recipe) {
-        $preferences = $recipe['preferences'] ?? [];
-        $disliked = false;
-        $likes = 0;
-        foreach ($presentPersonIds as $personId) {
-            $rating = $preferences[$personId] ?? 'neutral';
-            if ($rating === 'dislike') {
-                $disliked = true;
-                break;
-            }
-            if ($rating === 'like') {
-                $likes++;
-            }
-        }
-        if ($disliked) {
-            continue;
-        }
-
-        $recipe['positive_count'] = $likes;
-        $recipe['last_cooked'] = $recipe['last_cooked'] ?: null;
-        $ranked[] = $recipe;
+    $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+        throw new UnexpectedValueException('Stored date is not a valid ISO date.');
     }
 
-    usort($ranked, static function (array $a, array $b): int {
-        $likeOrder = $b['positive_count'] <=> $a['positive_count'];
-        if ($likeOrder !== 0) {
-            return $likeOrder;
-        }
-
-        $aNeverCooked = $a['last_cooked'] === null;
-        $bNeverCooked = $b['last_cooked'] === null;
-        if ($aNeverCooked !== $bNeverCooked) {
-            return $aNeverCooked ? -1 : 1;
-        }
-        if (!$aNeverCooked) {
-            $dateOrder = strcmp((string) $a['last_cooked'], (string) $b['last_cooked']);
-            if ($dateOrder !== 0) {
-                return $dateOrder;
-            }
-        }
-
-        $titleOrder = strcasecmp((string) $a['title'], (string) $b['title']);
-        return $titleOrder !== 0 ? $titleOrder : ((int) $a['id'] <=> (int) $b['id']);
-    });
-
-    $personCount = count($presentPersonIds);
-    foreach ($ranked as &$recipe) {
-        if ($recipe['positive_count'] === $personCount) {
-            $recipe['reason'] = 'Alle Anwesenden mögen es.';
-        } elseif ($recipe['positive_count'] > 0) {
-            $recipe['reason'] = sprintf(
-                '%d von %d Anwesenden mögen es.',
-                $recipe['positive_count'],
-                $personCount
-            );
-        } elseif ($recipe['last_cooked'] === null) {
-            $recipe['reason'] = 'Noch nie gekocht.';
-        } else {
-            $recipe['reason'] = 'Zuletzt gekocht am ' . $recipe['last_cooked'] . '.';
-        }
-    }
-    unset($recipe);
-
-    return $ranked;
+    return $parsed->format('d.m.Y');
 }
 
-function rank_unanimously_liked_recipes(array $recipes, array $presentPersonIds): array
+/**
+ * Ranks every candidate by preference score first and cooking history second.
+ * Likes are worth 2 points, neutral or missing ratings 1, and dislikes 0.
+ */
+function rank_recipes_by_preferences(
+    array $recipes,
+    array $presentPersonIds,
+    ?string $asOfDate = null
+): array
 {
     if ($presentPersonIds === []) {
         return [];
@@ -129,20 +69,47 @@ function rank_unanimously_liked_recipes(array $recipes, array $presentPersonIds)
     $candidates = [];
     foreach ($recipes as $recipe) {
         $preferences = $recipe['preferences'] ?? [];
-        $everyoneLikes = true;
+        $likes = 0;
+        $neutrals = 0;
+        $dislikes = 0;
         foreach ($presentPersonIds as $personId) {
-            if (($preferences[$personId] ?? 'neutral') !== 'like') {
-                $everyoneLikes = false;
-                break;
+            $rating = $preferences[$personId] ?? 'neutral';
+            if ($rating === 'like') {
+                $likes++;
+            } elseif ($rating === 'dislike') {
+                $dislikes++;
+            } else {
+                $neutrals++;
             }
         }
-        if ($everyoneLikes) {
-            $recipe['last_cooked'] = $recipe['last_cooked'] ?: null;
-            $candidates[] = $recipe;
+
+        $lastCooked = ($recipe['last_cooked'] ?? null) ?: null;
+        if (isset($recipe['cooked_dates']) && is_array($recipe['cooked_dates'])) {
+            $lastCooked = null;
+            foreach ($recipe['cooked_dates'] as $cookedDate) {
+                if ($asOfDate === null || $cookedDate <= $asOfDate) {
+                    $lastCooked = $cookedDate;
+                    break;
+                }
+            }
+            unset($recipe['cooked_dates']);
+        } elseif ($asOfDate !== null && $lastCooked !== null && $lastCooked > $asOfDate) {
+            $lastCooked = null;
         }
+        $recipe['like_count'] = $likes;
+        $recipe['neutral_count'] = $neutrals;
+        $recipe['dislike_count'] = $dislikes;
+        $recipe['preference_score'] = $likes * 2 + $neutrals;
+        $recipe['last_cooked'] = $lastCooked;
+        $candidates[] = $recipe;
     }
 
     usort($candidates, static function (array $a, array $b): int {
+        $scoreOrder = $b['preference_score'] <=> $a['preference_score'];
+        if ($scoreOrder !== 0) {
+            return $scoreOrder;
+        }
+
         $aNeverCooked = $a['last_cooked'] === null;
         $bNeverCooked = $b['last_cooked'] === null;
         if ($aNeverCooked !== $bNeverCooked) {
@@ -160,9 +127,32 @@ function rank_unanimously_liked_recipes(array $recipes, array $presentPersonIds)
     });
 
     foreach ($candidates as &$recipe) {
-        $recipe['reason'] = $recipe['last_cooked'] === null
-            ? 'Alle Anwesenden mögen es; noch nie gekocht.'
-            : 'Alle Anwesenden mögen es; zuletzt gekocht am ' . $recipe['last_cooked'] . '.';
+        $preferenceParts = [];
+        if ($recipe['like_count'] > 0) {
+            $preferenceParts[] = $recipe['like_count'] === 1
+                ? '1 mag es'
+                : $recipe['like_count'] . ' mögen es';
+        }
+        if ($recipe['neutral_count'] > 0) {
+            $preferenceParts[] = $recipe['neutral_count'] . ' neutral';
+        }
+        if ($recipe['dislike_count'] > 0) {
+            $preferenceParts[] = $recipe['dislike_count'] === 1
+                ? '1 mag es nicht'
+                : $recipe['dislike_count'] . ' mögen es nicht';
+        }
+        $preferenceReason = match (count($preferenceParts)) {
+            1 => match (true) {
+                $recipe['dislike_count'] > 0 => 'Alle mögen es nicht.',
+                $recipe['neutral_count'] > 0 => 'Alle sind neutral.',
+                default => 'Alle mögen es.',
+            },
+            default => implode(', ', $preferenceParts) . '.',
+        };
+        $historyReason = $recipe['last_cooked'] === null
+            ? 'Noch nie gekocht.'
+            : 'Zuletzt gekocht am ' . format_display_date($recipe['last_cooked']) . '.';
+        $recipe['reason'] = $preferenceReason . ' ' . $historyReason;
     }
     unset($recipe);
 
